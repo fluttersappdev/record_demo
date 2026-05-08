@@ -13,6 +13,7 @@ import 'package:record_demo/core/theme/app_theme.dart';
 import 'package:record_demo/features/verification/presentation/cubit/verification_cubit.dart';
 import 'package:record_demo/features/verification/presentation/pages/success_screen.dart';
 import 'package:gallery_saver_plus/gallery_saver.dart';
+import 'package:flutter_tts/flutter_tts.dart';
 
 class VerificationScreen extends StatefulWidget {
   const VerificationScreen({super.key});
@@ -30,6 +31,11 @@ class _VerificationScreenState extends State<VerificationScreen> {
   bool _isSaving = false;
   Timer? _timer;
   int _timerSeconds = 5;
+  
+  // TTS Logic
+  late FlutterTts _flutterTts;
+  String _lastSpokenAlert = '';
+  DateTime? _lastAlertSpeakTime;
   
   final List<String> _randomTexts = ['ABCDE', '12345', 'FGHIJ', '67890', 'KLMNO'];
   late String _currentRandomText;
@@ -53,7 +59,24 @@ class _VerificationScreenState extends State<VerificationScreen> {
         performanceMode: FaceDetectorMode.fast,
       ),
     );
+    _initTts();
     _initializeCamera();
+  }
+
+  Future<void> _initTts() async {
+    _flutterTts = FlutterTts();
+    await _flutterTts.setLanguage("en-US");
+    await _flutterTts.setSpeechRate(0.5);
+    await _flutterTts.setVolume(1.0);
+    await _flutterTts.setPitch(1.0);
+    
+    // Speak initial instruction
+    _speak("Blink your eyes to start recording");
+  }
+
+  Future<void> _speak(String text) async {
+    if (text.isEmpty) return;
+    await _flutterTts.speak(text);
   }
 
   Future<void> _initializeCamera() async {
@@ -196,6 +219,17 @@ class _VerificationScreenState extends State<VerificationScreen> {
       setState(() {
         _alertMessage = newAlert;
       });
+      
+      // Throttle alert speech to avoid spamming
+      final now = DateTime.now();
+      if (newAlert.isNotEmpty && 
+          (newAlert != _lastSpokenAlert || 
+           _lastAlertSpeakTime == null || 
+           now.difference(_lastAlertSpeakTime!).inSeconds > 3)) {
+        _speak(newAlert);
+        _lastSpokenAlert = newAlert;
+        _lastAlertSpeakTime = now;
+      }
     }
     return correct;
   }
@@ -414,6 +448,7 @@ class _VerificationScreenState extends State<VerificationScreen> {
   @override
   void dispose() {
     _timer?.cancel();
+    _flutterTts.stop();
     _cameraController?.dispose();
     _faceDetector.close();
     super.dispose();
@@ -421,12 +456,21 @@ class _VerificationScreenState extends State<VerificationScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return BlocBuilder<VerificationCubit, VerificationState>(
-      builder: (context, state) {
-        return Scaffold(
-          backgroundColor: Colors.black,
-          body: Stack(
-            children: [
+    return BlocListener<VerificationCubit, VerificationState>(
+      listenWhen: (previous, current) => previous.stage != current.stage,
+      listener: (context, state) {
+        if (state.stage == VerificationStage.readingText) {
+          _speak("Read the text below: ${state.randomText.split('').join(' ')}");
+        } else {
+          _speak(state.message);
+        }
+      },
+      child: BlocBuilder<VerificationCubit, VerificationState>(
+        builder: (context, state) {
+          return Scaffold(
+            backgroundColor: Colors.black,
+            body: Stack(
+              children: [
               // Camera Preview
               if (_cameraController != null && _cameraController!.value.isInitialized)
                 Center(
@@ -466,8 +510,9 @@ class _VerificationScreenState extends State<VerificationScreen> {
           ),
         );
       },
-    );
-  }
+    ),
+  );
+}
 
   Widget _buildStatusMessage(VerificationState state) {
     if (state.stage == VerificationStage.blinkToStart || state.stage == VerificationStage.completed) {

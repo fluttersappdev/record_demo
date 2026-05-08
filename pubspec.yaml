@@ -45,6 +45,7 @@ dependencies:
   gallery_saver_plus: ^3.2.9
   noise_meter: ^5.1.0
   audio_streamer: ^4.3.0
+  flutter_tts: ^4.2.5
 
 
 dev_dependencies:
